@@ -63,11 +63,17 @@ body{background:radial-gradient(ellipse 90% 60% at 50% 55%,#2a1a14 0%,#120d10 45
 .music.off{opacity:.55}
 .music.off::after{content:"";position:absolute;width:24px;height:1.5px;background:#f5e4d4;transform:rotate(-45deg)}
 @keyframes spin{to{transform:rotate(360deg)}}
+.cover{position:absolute;inset:0;z-index:9;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;background:radial-gradient(ellipse at 50% 46%,#231a1d 0%,#0c090d 60%,#07060b 100%);opacity:0;pointer-events:none;transition:opacity .9s;cursor:pointer}
+.cover.show{opacity:1;pointer-events:auto}.cover.gone{display:none}
+.cover .orb{width:74px;height:74px;border-radius:50%;border:1px solid #f3dcae66;display:flex;align-items:center;justify-content:center;font-size:30px;box-shadow:0 0 30px #f3d29a44,inset 0 0 20px #f3d29a22;animation:wishGlow 2.6s ease-in-out infinite}
+.cover .ct{font-family:"Songti SC","STSong",Georgia,serif;font-size:22px;letter-spacing:.2em;color:#fff1de;text-shadow:0 0 18px #f3cfa966;margin-top:6px}
+.cover .cs{font-size:12px;letter-spacing:.24em;color:#e6cfbd;animation:breathe 2.4s ease-in-out infinite}
 @keyframes fadeUp{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
 @keyframes breathe{50%{opacity:.45}}
 </style>
 </head>
 <body>
+<div class="cover" id="cover"><div class="orb">🎂</div><div class="ct">给妈咪的生日惊喜</div><div class="cs">轻触屏幕 · 开启 🎵</div></div>
 <canvas id="stars"></canvas>
 <button class="music off" id="music" aria-label="背景音乐"><span>♪</span></button>
 <audio id="bgm" src="music.mp3" loop preload="auto"></audio>
@@ -240,7 +246,7 @@ addEventListener('resize',resize);resize();
 let ang=-.3,vel=0,drag=null,moved=0,pulse=-1e9;
 cv.addEventListener('pointerdown',e=>{drag={x:e.clientX,t:performance.now()};moved=0;vel=0;cv.setPointerCapture(e.pointerId);cv.style.cursor='grabbing'});
 cv.addEventListener('pointermove',e=>{if(!drag)return;const dx=e.clientX-drag.x;moved+=Math.abs(dx);ang+=dx*.008;const now=performance.now();vel=dx*.008/Math.max(8,now-drag.t);drag.x=e.clientX;drag.t=now});
-cv.addEventListener('pointerup',e=>{cv.style.cursor='grab';const tap=moved<8;drag=null;if(!tap)return;
+cv.addEventListener('pointerup',e=>{cv.style.cursor='grab';if(!drag)return;const tap=moved<8;drag=null;if(!tap)return;
   if(CANDLE.st===2){const r=cv.getBoundingClientRect(),x=e.clientX-r.left,y=e.clientY-r.top;if(Math.hypot(x-CANDLE.fx,(y-CANDLE.fy)*.6)<CANDLE.fr){blowOut();return}}   // 轻触烛火吹灭
   if(CANDLE.st)return;pulse=performance.now();setTimeout(showPhoto,520)});
 cv.addEventListener('pointercancel',()=>{drag=null});
@@ -327,7 +333,7 @@ function drawCandle(proj,now,scale){
 const EL=.36,ce=Math.cos(EL),se=Math.sin(EL),FOC=4.6;
 const L=norm([-.42,.72,.55]),Hh=norm([L[0],L[1],L[2]+1]);
 const QS=new URLSearchParams(location.search),ZM=+(QS.get('z')||1),ONLY=QS.get('only'),AFIX=QS.get('a'),NOS=QS.get('nos');
-const T0=performance.now();let last=T0,lod=1,fAcc=0,fCnt=0;
+let T0=performance.now();window.restartIntro=()=>{T0=performance.now()};let last=T0,lod=1,fAcc=0,fCnt=0;
 const ease=t=>t<=0?0:t>=1?1:1-Math.pow(1-t,3);
 const glowList=new Int32Array(8000);
 const IDS=.5,idc=document.createElement('canvas'),idx2=idc.getContext('2d',{willReadFrequently:true});
@@ -513,9 +519,14 @@ const BGM=(()=>{
     master.connect(ac.destination);master.connect(dl);dl.connect(lp);lp.connect(fb);fb.connect(dl);lp.connect(ac.destination);
     master.gain.linearRampToValueAtTime(vol,ac.currentTime+1.5);loopStart=next=ac.currentTime+.2;schedule();timer=setInterval(schedule,200)}
   function stopSynth(){clearInterval(timer);timer=null;if(master){const m=master;m.gain.setTargetAtTime(.0001,ac.currentTime,.2);setTimeout(()=>m.disconnect(),800)}}
-  async function play(){if(on)return;on=true;$('#music').classList.remove('off');$('#music').classList.add('on');
-    if(mode!=='synth'){try{el.volume=vol;await el.play();mode='file';return}catch(e){}}
-    startSynth()}
+  const ui=v=>{$('#music').classList.toggle('off',!v);$('#music').classList.toggle('on',v)};
+  // 返回是否真的开始播放：浏览器拦截自动播放时返回 false
+  async function play(){if(on)return true;on=true;ui(true);
+    if(mode!=='synth'){try{el.volume=vol;await el.play();mode='file';return true}catch(e){if(e&&e.name==='NotAllowedError'){on=false;ui(false);return false}}}
+    ac=ac||new (window.AudioContext||window.webkitAudioContext)();
+    try{await Promise.race([ac.resume(),new Promise(r=>setTimeout(r,300))])}catch(e){}
+    if(ac.state!=='running'){on=false;ui(false);return false}
+    startSynth();return true}
   function pause(){on=false;$('#music').classList.add('off');$('#music').classList.remove('on');if(mode==='file')el.pause();else stopSynth()}
   function duck(v){vol=v;if(!on)return;if(mode==='file')el.volume=v;else if(master)master.gain.setTargetAtTime(v,ac.currentTime,.4)}
   el.addEventListener('error',()=>{if(mode==='file'&&on){mode='synth';startSynth()}else mode='synth'});
@@ -524,6 +535,12 @@ const BGM=(()=>{
 let userPaused=false;
 $('#music').onclick=e=>{e.stopPropagation();if(BGM.on){BGM.pause();userPaused=true}else{BGM.play();userPaused=false}};
 // 浏览器要求先有一次点击才能出声：第一次触碰页面时自动开始播放
+// 一打开页面就尝试直接播放音乐；若浏览器要求先触碰屏幕，则显示开场封面，轻触即开始
+function openCover(){const cv2=$('#cover');cv2.classList.add('show');
+  const go=e=>{e.preventDefault();e.stopPropagation();cv2.classList.remove('show');cv2.classList.add('gone');BGM.play();if(window.restartIntro)window.restartIntro();
+    $('.intro').style.animation='none';void $('.intro').offsetWidth;$('.intro').style.animation='';};
+  cv2.addEventListener('pointerdown',go,{once:true})}
+(async()=>{const ok=await BGM.play();if(!ok)openCover()})();
 let firstTouch=true;addEventListener('pointerdown',e=>{if(!firstTouch||e.target.id==='music')return;firstTouch=false;if(!BGM.on&&!userPaused)BGM.play()});
 $('#wish').onclick=startWish;
 const LETTER=`<div class="lbody"><h2>妈咪，生日快乐！🎂</h2>
